@@ -193,6 +193,10 @@
   .cat-chip { padding: 2px 9px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-size: 11px; cursor: pointer; transition: opacity 0.15s, background 0.15s; white-space: nowrap; }
   .cat-chip:hover { border-color: var(--accent); }
   .cat-chip.off { opacity: 0.35; text-decoration: line-through; }
+  /* Floating bulk-action bar for import review */
+  #import-bulk-bar { position: fixed; bottom: 0; left: 220px; right: 0; z-index: 200; display: none; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 28px; background: var(--surface); border-top: 2px solid var(--accent); box-shadow: 0 -4px 24px rgba(0,0,0,0.35); }
+  #import-bulk-bar.visible { display: flex; }
+  .pending-row.selected { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 
   /* Projection cards */
   .proj-card { text-align: center; }
@@ -926,26 +930,7 @@
             <button class="btn btn-primary btn-sm" onclick="confirmImport()">Confirm Import (<span id="pending-count">0</span>)</button>
           </div>
         </div>
-        <p class="text-muted" style="font-size:13px;margin-bottom:12px;">Review auto-categorised transactions. Adjust categories before importing.</p>
-        <!-- Import bulk action bar -->
-        <div id="import-bulk-bar" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:10px;background:var(--surface2);border:1px solid var(--accent);border-radius:10px;">
-          <span id="import-bulk-count-label" style="font-size:13px;font-weight:600;color:var(--accent);min-width:80px;"></span>
-          <select id="import-bulk-cat-sel" style="padding:6px 10px;font-size:12px;border-radius:8px;background:var(--surface);border:1px solid var(--border);color:var(--text);">
-            <option value="">— Category —</option>
-          </select>
-          <select id="import-bulk-type-sel" style="padding:6px 10px;font-size:12px;border-radius:8px;background:var(--surface);border:1px solid var(--border);color:var(--text);">
-            <option value="">— Type —</option>
-            <option value="income">Income</option>
-            <option value="expense">Expense</option>
-          </select>
-          <select id="import-bulk-bp-sel" style="padding:6px 10px;font-size:12px;border-radius:8px;background:var(--surface);border:1px solid var(--border);color:var(--text);">
-            <option value="">— Tax Tag —</option>
-            <option value="personal">Personal</option>
-            <option value="business">Business</option>
-          </select>
-          <button class="btn btn-primary btn-sm" onclick="importBulkApply()">Apply to Selected</button>
-          <button class="btn btn-secondary btn-sm" onclick="clearImportBulkSelection()">Clear</button>
-        </div>
+        <p class="text-muted" style="font-size:13px;margin-bottom:12px;">Review auto-categorised transactions. Adjust categories before importing. Shift-click to select a range.</p>
         <div class="table-wrap">
           <table>
             <thead><tr>
@@ -1245,6 +1230,7 @@ let budgets = load('budgets_' + CURRENT_FY, {});
 let chartHiddenCats = load('chartHiddenCats', {});
 let pendingImport = [];
 const pendingEditTracker = {}; // { idx: { desc, company, origCat, origType, newCat, newType } }
+let lastImportCheckedIdx = null;
 let editingId = null;
 let currentTransType = 'expense';
 let currentBP = 'personal';
@@ -2863,6 +2849,7 @@ function checkSuggestionsEmpty() {
 }
 
 function renderPendingTable() {
+  lastImportCheckedIdx = null;
   document.getElementById('pending-review-card').style.display = pendingImport.length>0 ? 'block' : 'none';
   document.getElementById('pending-count').textContent = pendingImport.length;
   const tbody = document.getElementById('pending-table');
@@ -2874,7 +2861,7 @@ function renderPendingTable() {
     tr.className = 'pending-row';
     tr.innerHTML = `
       <td style="width:32px;padding:8px;">
-        <input type="checkbox" class="import-select" data-idx="${i}" onchange="updateImportBulkBar()" style="cursor:pointer;accent-color:var(--accent);">
+        <input type="checkbox" class="import-select" data-idx="${i}" onclick="handleImportCheck(event,${i})" style="cursor:pointer;accent-color:var(--accent);">
       </td>
       <td>${fmtDate(t.date)}</td>
       <td>${esc(t.description)}</td>
@@ -2915,21 +2902,37 @@ function clearPending() { pendingImport=[]; Object.keys(pendingEditTracker).forE
 function getImportSelectedIdxs() {
   return [...document.querySelectorAll('.import-select:checked')].map(cb => Number(cb.dataset.idx));
 }
+function handleImportCheck(e, idx) {
+  if (e.shiftKey && lastImportCheckedIdx !== null) {
+    const all = [...document.querySelectorAll('.import-select')];
+    const lo = Math.min(lastImportCheckedIdx, idx);
+    const hi = Math.max(lastImportCheckedIdx, idx);
+    all.forEach(cb => { const i = Number(cb.dataset.idx); if (i >= lo && i <= hi) cb.checked = e.target.checked; });
+  }
+  lastImportCheckedIdx = idx;
+  updateImportBulkBar();
+}
 function updateImportBulkBar() {
-  const idxs = getImportSelectedIdxs();
+  const idxs = new Set(getImportSelectedIdxs());
   const bar = document.getElementById('import-bulk-bar');
   if (!bar) return;
-  bar.style.display = idxs.length > 0 ? 'flex' : 'none';
+  bar.classList.toggle('visible', idxs.size > 0);
   const lbl = document.getElementById('import-bulk-count-label');
-  if (lbl) lbl.textContent = `${idxs.length} selected`;
+  if (lbl) lbl.textContent = `${idxs.size} selected`;
   const all = document.querySelectorAll('.import-select');
   const selAll = document.getElementById('select-all-import');
   if (selAll) {
-    selAll.indeterminate = idxs.length > 0 && idxs.length < all.length;
-    selAll.checked = all.length > 0 && idxs.length === all.length;
+    selAll.indeterminate = idxs.size > 0 && idxs.size < all.length;
+    selAll.checked = all.length > 0 && idxs.size === all.length;
   }
+  // Highlight selected rows
+  document.querySelectorAll('.pending-row').forEach(tr => {
+    const cb = tr.querySelector('.import-select');
+    if (cb) tr.classList.toggle('selected', cb.checked);
+  });
 }
 function toggleSelectAllImport(checked) {
+  lastImportCheckedIdx = null;
   document.querySelectorAll('.import-select').forEach(cb => { cb.checked = checked; });
   updateImportBulkBar();
 }
@@ -3932,5 +3935,25 @@ document.getElementById('edit-modal').addEventListener('click', e => {
 
 init();
 </script>
+
+<!-- Floating bulk-action bar (fixed at bottom, shown when import rows are selected) -->
+<div id="import-bulk-bar">
+  <span id="import-bulk-count-label" style="font-size:13px;font-weight:600;color:var(--accent);min-width:90px;"></span>
+  <select id="import-bulk-cat-sel" style="padding:6px 10px;font-size:12px;border-radius:8px;background:var(--surface2);border:1px solid var(--border);color:var(--text);">
+    <option value="">— Category —</option>
+  </select>
+  <select id="import-bulk-type-sel" style="padding:6px 10px;font-size:12px;border-radius:8px;background:var(--surface2);border:1px solid var(--border);color:var(--text);">
+    <option value="">— Type —</option>
+    <option value="income">Income</option>
+    <option value="expense">Expense</option>
+  </select>
+  <select id="import-bulk-bp-sel" style="padding:6px 10px;font-size:12px;border-radius:8px;background:var(--surface2);border:1px solid var(--border);color:var(--text);">
+    <option value="">— Tax Tag —</option>
+    <option value="personal">Personal</option>
+    <option value="business">Business</option>
+  </select>
+  <button class="btn btn-primary btn-sm" onclick="importBulkApply()">Apply to Selected</button>
+  <button class="btn btn-secondary btn-sm" onclick="clearImportBulkSelection()">Clear Selection</button>
+</div>
 </body>
 </html>
