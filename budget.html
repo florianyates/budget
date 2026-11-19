@@ -503,6 +503,7 @@
                 <option value="fortnightly">Fortnightly</option>
                 <option value="weekly">Weekly</option>
                 <option value="monthly">Monthly</option>
+                <option value="annual">Annual</option>
               </select>
             </div>
             <div class="form-group" style="flex:0 0 auto;">
@@ -532,11 +533,38 @@
             <th>$/fortnight</th>
             <th>$/week</th>
             <th>$/month</th>
+            <th>$/year</th>
             <th style="width:36px;"></th>
           </tr></thead>
           <tbody id="split-table-body"></tbody>
           <tfoot id="split-table-foot"></tfoot>
         </table>
+      </div>
+
+      <!-- PERFORMANCE TRACKER -->
+      <div class="card" style="margin-top:24px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+          <div>
+            <div class="card-title" style="margin-bottom:2px;">Actual vs Target</div>
+            <div style="font-size:12px;color:var(--text2);">How your real spending compares to your allocation targets</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <label style="font-size:12px;color:var(--text2);">Compare against</label>
+            <select id="split-perf-period" onchange="renderSplitPerformance()" style="padding:5px 10px;border-radius:8px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:12px;">
+              <option value="month">This month</option>
+              <option value="fort">Last fortnight</option>
+              <option value="fy">Full FY to date</option>
+            </select>
+          </div>
+        </div>
+        <div id="split-performance"></div>
+      </div>
+
+      <!-- CATEGORY MAPPING -->
+      <div class="card" style="margin-top:16px;">
+        <div class="card-title" style="margin-bottom:12px;">Category → Account Mapping</div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:12px;">Assign each spending category to a bank account so performance can be tracked.</div>
+        <div id="split-cat-map"></div>
       </div>
     </div>
 
@@ -1345,6 +1373,14 @@ let splitAccounts   = load('splitAccounts', [
   { name: 'Travel / Emerg' }, { name: 'Shares' }, { name: 'Rent / Bills' }
 ]);
 let splitAllocs     = load('splitAllocs', [27, 18, 16, 6, 18, 15]); // % defaults
+let splitCatMap     = load('splitCatMap', {
+  'Daily':          ['Groceries','Transport','Fuel','Health & Medical','Personal Care','Subscriptions','Pet'],
+  'Splurge':        ['Entertainment','Dining & Drinks','Shopping','Clothing','Hobbies','Misc'],
+  'Rent / Bills':   ['Rent & Housing','Utilities','Phone & Internet','Insurance'],
+  'Shares':         [],
+  'Smile':          [],
+  'Travel / Emerg': []
+});
 let pendingImport = [];
 const pendingEditTracker = {}; // { idx: { desc, company, origCat, origType, newCat, newType } }
 let lastImportCheckedIdx = null;
@@ -2547,42 +2583,41 @@ function renderSalarySplit() {
   const cycle    = cycleEl?.value || 'fortnightly';
   const mode     = modeEl?.value || 'pct';
 
-  // Normalise salary to fortnightly
-  const perFort = cycle === 'weekly' ? rawSal * 2
-                : cycle === 'monthly' ? rawSal * 12 / 26
-                : rawSal;
+  // Normalise to fortnightly base
+  const perFort  = cycle === 'weekly'  ? rawSal * 2
+                 : cycle === 'monthly' ? rawSal * 12 / 26
+                 : cycle === 'annual'  ? rawSal / 26
+                 : rawSal;
   const perWeek  = perFort / 2;
   const perMonth = perFort * 26 / 12;
+  const perYear  = perFort * 26;
 
-  // Recalculate allocations when mode is '$'
-  let allocs = [...splitAllocs]; // copy
-  if (mode === 'dollar' && rawSal > 0) {
-    // convert entered $ amounts to %
-    // (allocs already store %: only convert display, not underlying state)
-  }
-
+  const allocs   = [...splitAllocs];
   const totalPct = allocs.reduce((s,v)=>s+v,0);
-  const splitVal = perFort > 0 ? (perFort - (perFort * totalPct / 100)).toFixed(2) : '—';
 
-  // Update SPLIT display
   const splitEl = document.getElementById('split-summary');
   if (splitEl) splitEl.innerHTML = perFort > 0
-    ? `<strong>${fmt(perFort)}</strong>/fortnight &nbsp;·&nbsp; <strong>${fmt(perWeek)}</strong>/week &nbsp;·&nbsp; <strong>${fmt(perMonth)}</strong>/month<br><span style="color:${totalPct > 100 ? 'var(--expense-color)' : totalPct === 100 ? 'var(--income-color)' : 'var(--text2)'};">${totalPct.toFixed(1)}% allocated${totalPct > 100 ? ' — over 100%!' : totalPct < 100 ? ` (${(100-totalPct).toFixed(1)}% unallocated)` : ' ✓'}</span>`
+    ? `<strong>${fmt(perYear)}</strong>/year &nbsp;·&nbsp; <strong>${fmt(perMonth)}</strong>/month &nbsp;·&nbsp; <strong>${fmt(perFort)}</strong>/fortnight<br>
+       <span style="color:${totalPct > 100 ? 'var(--expense-color)' : totalPct === 100 ? 'var(--income-color)' : 'var(--text2)'};">${totalPct.toFixed(1)}% allocated${totalPct > 100 ? ' — over 100%!' : totalPct < 100 ? ` (${(100-totalPct).toFixed(1)}% unallocated)` : ' ✓'}</span>`
     : 'Enter a salary above to see your split.';
 
-  // Render table rows
+  // Update allocation header label based on mode
+  const thAlloc = document.getElementById('split-th-alloc');
+  if (thAlloc) thAlloc.textContent = mode === 'pct' ? 'Allocation (%)' : 'Allocation ($)';
+
   const tbody = document.getElementById('split-table-body');
   if (!tbody) return;
   tbody.innerHTML = '';
   splitAccounts.forEach((acc, i) => {
-    const pct    = allocs[i] || 0;
-    const fort   = perFort * pct / 100;
-    const week   = perWeek * pct / 100;
-    const month  = perMonth * pct / 100;
+    const pct   = allocs[i] || 0;
+    const fort  = perFort * pct / 100;
+    const week  = perWeek * pct / 100;
+    const month = perMonth * pct / 100;
+    const year  = perYear * pct / 100;
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td><input type="text" value="${acc.name}" style="background:transparent;border:none;color:var(--text);font-size:13px;width:100%;padding:2px 4px;" onchange="splitAccounts[${i}].name=this.value;save('splitAccounts',splitAccounts);" /></td>
+      <td><input type="text" value="${acc.name}" style="background:transparent;border:none;color:var(--text);font-size:13px;width:100%;padding:2px 4px;" onchange="splitAccounts[${i}].name=this.value;save('splitAccounts',splitAccounts);renderSplitPerformance();renderSplitCatMap();" /></td>
       <td style="text-align:right;">
         ${mode === 'pct'
           ? `<input type="number" value="${pct}" min="0" max="100" step="0.5" style="width:60px;text-align:right;background:transparent;border:1px solid var(--border);border-radius:4px;color:var(--text);padding:2px 6px;" onchange="splitAllocs[${i}]=parseFloat(this.value)||0;save('splitAllocs',splitAllocs);renderSalarySplit();" />%`
@@ -2592,14 +2627,15 @@ function renderSalarySplit() {
       <td style="text-align:right;color:var(--income-color);font-weight:600;">${perFort > 0 ? fmt(fort) : '—'}</td>
       <td style="text-align:right;">${perFort > 0 ? fmt(week) : '—'}</td>
       <td style="text-align:right;">${perFort > 0 ? fmt(month) : '—'}</td>
+      <td style="text-align:right;">${perFort > 0 ? fmt(year) : '—'}</td>
       <td style="text-align:center;"><button onclick="removeSplitAccount(${i})" style="background:none;border:none;color:var(--text2);cursor:pointer;font-size:14px;" title="Remove">✕</button></td>`;
     tbody.appendChild(tr);
   });
 
-  // Total row
   const totFort  = perFort * totalPct / 100;
   const totWeek  = perWeek * totalPct / 100;
   const totMonth = perMonth * totalPct / 100;
+  const totYear  = perYear * totalPct / 100;
   const tfoot = document.getElementById('split-table-foot');
   if (tfoot) tfoot.innerHTML = `
     <tr style="font-weight:700;border-top:2px solid var(--border);">
@@ -2608,6 +2644,7 @@ function renderSalarySplit() {
       <td style="text-align:right;color:var(--income-color);">${perFort > 0 ? fmt(totFort) : '—'}</td>
       <td style="text-align:right;">${perFort > 0 ? fmt(totWeek) : '—'}</td>
       <td style="text-align:right;">${perFort > 0 ? fmt(totMonth) : '—'}</td>
+      <td style="text-align:right;">${perFort > 0 ? fmt(totYear) : '—'}</td>
       <td></td>
     </tr>
     <tr style="color:${totalPct > 100 ? 'var(--expense-color)' : 'var(--text2)'};">
@@ -2615,8 +2652,12 @@ function renderSalarySplit() {
       <td style="text-align:right;">${perFort > 0 ? fmt(perFort - totFort) : '—'}</td>
       <td style="text-align:right;">${perFort > 0 ? fmt(perWeek - totWeek) : '—'}</td>
       <td style="text-align:right;">${perFort > 0 ? fmt(perMonth - totMonth) : '—'}</td>
+      <td style="text-align:right;">${perFort > 0 ? fmt(perYear - totYear) : '—'}</td>
       <td></td>
     </tr>`;
+
+  renderSplitPerformance();
+  renderSplitCatMap();
 }
 
 function addSplitAccount() {
@@ -2633,6 +2674,140 @@ function removeSplitAccount(i) {
   save('splitAccounts', splitAccounts);
   save('splitAllocs', splitAllocs);
   renderSalarySplit();
+}
+
+function renderSplitCatMap() {
+  const el = document.getElementById('split-cat-map');
+  if (!el) return;
+  const allCats = [...new Set(transactions.filter(t=>t.type==='expense'&&!CAPITAL_CATS.has(t.category)).map(t=>t.category))].sort();
+  if (allCats.length === 0) { el.innerHTML = '<p style="font-size:12px;color:var(--text2);">Import transactions to see categories.</p>'; return; }
+
+  const accNames = splitAccounts.map(a => a.name);
+  el.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;">
+    ${allCats.map(cat => {
+      const mapped = Object.keys(splitCatMap).find(acc => (splitCatMap[acc]||[]).includes(cat)) || '';
+      return `<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:var(--surface2);border-radius:6px;gap:8px;">
+        <span style="font-size:12px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${cat}</span>
+        <select onchange="setSplitCatMapping('${cat.replace(/'/g,"\\'")}',this.value)" style="font-size:11px;padding:3px 6px;border-radius:4px;background:var(--surface);border:1px solid var(--border);color:var(--text);max-width:130px;">
+          <option value="">— unassigned —</option>
+          ${accNames.map(n=>`<option value="${n}" ${mapped===n?'selected':''}>${n}</option>`).join('')}
+        </select>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+function setSplitCatMapping(cat, accName) {
+  // Remove cat from all accounts
+  Object.keys(splitCatMap).forEach(a => {
+    splitCatMap[a] = (splitCatMap[a]||[]).filter(c => c !== cat);
+  });
+  if (accName) {
+    if (!splitCatMap[accName]) splitCatMap[accName] = [];
+    splitCatMap[accName].push(cat);
+  }
+  save('splitCatMap', splitCatMap);
+  renderSplitPerformance();
+}
+
+function renderSplitPerformance() {
+  const el = document.getElementById('split-performance');
+  if (!el) return;
+
+  const salInput = document.getElementById('split-salary');
+  const cycleEl  = document.getElementById('split-cycle');
+  const rawSal   = parseFloat(salInput?.value) || 0;
+  const cycle    = cycleEl?.value || 'fortnightly';
+  const perFort  = cycle === 'weekly' ? rawSal * 2 : cycle === 'monthly' ? rawSal * 12 / 26 : cycle === 'annual' ? rawSal / 26 : rawSal;
+  const perMonth = perFort * 26 / 12;
+
+  if (transactions.length === 0 || rawSal === 0) {
+    el.innerHTML = '<p style="font-size:12px;color:var(--text2);">Enter a salary and import transactions to see performance.</p>';
+    return;
+  }
+
+  const period    = document.getElementById('split-perf-period')?.value || 'month';
+  const today     = new Date();
+  const thisMonth = today.toISOString().slice(0,7);
+  const twoWeeksAgo = new Date(today - 14*86400000).toISOString().slice(0,10);
+
+  // Filter transactions for the chosen period
+  const filtered = transactions.filter(t => {
+    if (t.type !== 'expense' || CAPITAL_CATS.has(t.category)) return false;
+    if (period === 'month') return t.date.startsWith(thisMonth);
+    if (period === 'fort')  return t.date >= twoWeeksAgo;
+    if (period === 'fy')    return t.date >= FY_START.toISOString().slice(0,10);
+    return false;
+  });
+
+  // Target for the period
+  const periodDays = period === 'month' ? today.getDate()
+                   : period === 'fort'  ? 14
+                   : Math.round((today - FY_START) / 86400000);
+  const targetMultiplier = period === 'month' ? perMonth
+                         : period === 'fort'  ? perFort
+                         : perMonth * periodDays / 30.44;
+
+  // Actual spend per account via category mapping
+  const actuals = {};
+  splitAccounts.forEach(a => actuals[a.name] = 0);
+  let unmapped = 0;
+  filtered.forEach(t => {
+    const acc = Object.keys(splitCatMap).find(a => (splitCatMap[a]||[]).includes(t.category));
+    if (acc && actuals[acc] !== undefined) actuals[acc] += t.amount;
+    else unmapped += t.amount;
+  });
+
+  const rows = splitAccounts.map((acc, i) => {
+    const pct    = splitAllocs[i] || 0;
+    const target = targetMultiplier * pct / 100;
+    const actual = actuals[acc.name] || 0;
+    const hasCats = (splitCatMap[acc.name]||[]).length > 0;
+
+    // Accounts with no categories = savings, show as target only
+    if (!hasCats) {
+      return `<div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border);">
+        <div style="width:140px;font-size:13px;font-weight:600;">${acc.name}</div>
+        <div style="flex:1;">
+          <div style="font-size:11px;color:var(--text2);margin-bottom:4px;">Target: ${fmt(target)} &nbsp;·&nbsp; Savings / no spend tracked</div>
+          <div style="height:6px;background:var(--surface2);border-radius:3px;">
+            <div style="width:100%;height:100%;background:var(--accent);border-radius:3px;opacity:0.3;"></div>
+          </div>
+        </div>
+        <div style="width:80px;text-align:right;font-size:12px;color:var(--text2);">—</div>
+      </div>`;
+    }
+
+    const over    = actual > target;
+    const pctUsed = target > 0 ? Math.min(actual / target, 1.5) : 0;
+    const barW    = Math.min(pctUsed / 1.5 * 100, 100);
+    const diff    = actual - target;
+    const barCol  = over ? 'var(--expense-color)' : actual > target * 0.8 ? 'var(--warning)' : 'var(--income-color)';
+
+    return `<div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border);">
+      <div style="width:140px;font-size:13px;font-weight:600;">${acc.name}</div>
+      <div style="flex:1;">
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text2);margin-bottom:4px;">
+          <span>Actual: <strong style="color:var(--text);">${fmt(actual)}</strong></span>
+          <span>Target: ${fmt(target)} (${pct}%)</span>
+        </div>
+        <div style="height:8px;background:var(--surface2);border-radius:4px;position:relative;">
+          <div style="width:${barW}%;height:100%;background:${barCol};border-radius:4px;transition:width 0.3s;"></div>
+          <div style="position:absolute;top:0;left:66.7%;width:1px;height:100%;background:var(--border);"></div>
+        </div>
+      </div>
+      <div style="width:90px;text-align:right;font-size:12px;font-weight:600;color:${over ? 'var(--expense-color)' : 'var(--income-color)'};">
+        ${over ? '+' : ''}${fmt(diff)}
+        <div style="font-weight:400;color:var(--text2);font-size:10px;">${over ? 'over' : 'under'}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  const unmappedNote = unmapped > 0
+    ? `<div style="font-size:11px;color:var(--text2);margin-top:8px;">+ ${fmt(unmapped)} in unassigned categories — map them above.</div>`
+    : '';
+
+  el.innerHTML = rows + unmappedNote;
 }
 
 // ─── HISTORY ─────────────────────────────────────────────────────────────────
