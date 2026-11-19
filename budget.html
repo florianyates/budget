@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Florian's Budget — FY 26/27</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
   :root {
@@ -197,6 +198,26 @@
   #import-bulk-bar { position: fixed; bottom: 0; left: 220px; right: 0; z-index: 200; display: none; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 28px; background: var(--surface); border-top: 2px solid var(--accent); box-shadow: 0 -4px 24px rgba(0,0,0,0.35); }
   #import-bulk-bar.visible { display: flex; }
   .pending-row.selected { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  /* Donut label toggle */
+  .donut-toggle-row { display: flex; justify-content: flex-end; gap: 4px; margin-top: 6px; }
+  .donut-lbl-btn { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); color: var(--text2); font-size: 11px; cursor: pointer; transition: all 0.15s; }
+  .donut-lbl-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  /* Split calculator */
+  .split-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .split-table th { text-align: left; color: var(--text2); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+  .split-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .split-table tr:last-child td { border-bottom: none; }
+  .split-input { width: 90px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-size: 13px; text-align: right; }
+  .split-input:focus { outline: none; border-color: var(--accent); }
+  .split-name-input { padding: 5px 8px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--text); font-size: 13px; width: 100%; }
+  .split-name-input:focus { outline: none; border-color: var(--accent); background: var(--surface2); }
+  .split-total-row td { font-weight: 700; border-top: 2px solid var(--border); border-bottom: none; }
+  /* Budget scaled bars */
+  .budget-summary-line { display: flex; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--border); margin-bottom: 12px; flex-wrap: wrap; }
+  .budget-summary-stat { font-size: 13px; }
+  .budget-summary-stat label { color: var(--text2); font-size: 11px; display: block; }
+  .progress-track-scaled { height: 10px; background: var(--surface2); border-radius: 5px; overflow: visible; position: relative; }
+  .progress-fill-abs { height: 100%; border-radius: 5px; position: absolute; top: 0; left: 0; }
 
   /* Projection cards */
   .proj-card { text-align: center; }
@@ -258,6 +279,10 @@
       <div class="nav-item" onclick="showPage('predictions')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h20M6 20V10l6-6 6 6v10"/><path d="M12 20v-6"/></svg>
         Predictions
+      </div>
+      <div class="nav-item" onclick="showPage('split')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        Salary Split
       </div>
       <div class="nav-item" onclick="showPage('tax')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>
@@ -376,7 +401,14 @@
           <div id="toggles-monthly" class="chart-toggles"></div>
         </div>
         <div class="card">
-          <div class="card-title">Spending by Category</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <div class="card-title" style="margin-bottom:0;">Spending by Category</div>
+            <div class="donut-toggle-row" style="margin-top:0;">
+              <button class="donut-lbl-btn" id="dlbl-cat-none" onclick="setDonutLabel('cat','none')">Off</button>
+              <button class="donut-lbl-btn" id="dlbl-cat-pct" onclick="setDonutLabel('cat','pct')">%</button>
+              <button class="donut-lbl-btn" id="dlbl-cat-dollar" onclick="setDonutLabel('cat','dollar')">$</button>
+            </div>
+          </div>
           <div class="chart-wrap"><canvas id="chart-categories"></canvas></div>
           <div id="toggles-categories" class="chart-toggles"></div>
         </div>
@@ -385,12 +417,23 @@
       <!-- Income breakdown + this month -->
       <div class="grid-2">
         <div class="card">
-          <div class="card-title">Income Breakdown</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <div class="card-title" style="margin-bottom:0;">Income Breakdown</div>
+            <div class="donut-toggle-row" style="margin-top:0;">
+              <button class="donut-lbl-btn" id="dlbl-inc-none" onclick="setDonutLabel('inc','none')">Off</button>
+              <button class="donut-lbl-btn" id="dlbl-inc-pct" onclick="setDonutLabel('inc','pct')">%</button>
+              <button class="donut-lbl-btn" id="dlbl-inc-dollar" onclick="setDonutLabel('inc','dollar')">$</button>
+            </div>
+          </div>
           <div class="chart-wrap"><canvas id="chart-income-breakdown"></canvas></div>
           <div id="toggles-income" class="chart-toggles"></div>
         </div>
         <div class="card">
-          <div class="card-title" style="margin-bottom:12px;">This Month's Budget</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <div class="card-title" style="margin-bottom:0;">This Month's Budget</div>
+            <button class="donut-lbl-btn" id="budget-scale-toggle" onclick="toggleBudgetScale()" title="Toggle scaled view">Scale</button>
+          </div>
+          <div id="dashboard-budget-summary" class="budget-summary-line" style="display:none;"></div>
           <div id="dashboard-monthly-budget"></div>
         </div>
       </div>
@@ -437,6 +480,64 @@
         </div>
       </div>
 
+    </div>
+
+    <!-- SALARY SPLIT CALCULATOR -->
+    <div id="page-split" class="page">
+      <div class="page-header">
+        <h1>Salary Split Calculator</h1>
+        <div style="font-size:13px;color:var(--text2);">Plan how to allocate your pay across bank accounts</div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:24px;">
+        <div class="card">
+          <div class="card-title" style="margin-bottom:16px;">Salary</div>
+          <div style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;">
+            <div class="form-group" style="flex:1;min-width:140px;">
+              <label>Pay Amount ($)</label>
+              <input type="number" id="split-salary" placeholder="e.g. 2500" min="0" step="50" style="width:100%;" oninput="renderSalarySplit()">
+            </div>
+            <div class="form-group" style="flex:0 0 auto;">
+              <label>Pay Cycle</label>
+              <select id="split-cycle" onchange="renderSalarySplit()" style="padding:7px 10px;border-radius:8px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:13px;">
+                <option value="fortnightly">Fortnightly</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </select>
+            </div>
+            <div class="form-group" style="flex:0 0 auto;">
+              <label>Input Mode</label>
+              <select id="split-mode" onchange="renderSalarySplit()" style="padding:7px 10px;border-radius:8px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:13px;">
+                <option value="pct">% of pay</option>
+                <option value="dollar">$ amount</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title" style="margin-bottom:12px;">Split Summary</div>
+          <div id="split-summary" style="font-size:13px;color:var(--text2);">Enter a salary above to see your split.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+          <div class="card-title" style="margin-bottom:0;">Account Allocations</div>
+          <button class="btn btn-secondary btn-sm" onclick="addSplitAccount()">+ Add Account</button>
+        </div>
+        <table class="split-table">
+          <thead><tr>
+            <th>Account Name</th>
+            <th id="split-th-alloc">Allocation</th>
+            <th>$/fortnight</th>
+            <th>$/week</th>
+            <th>$/month</th>
+            <th style="width:36px;"></th>
+          </tr></thead>
+          <tbody id="split-table-body"></tbody>
+          <tfoot id="split-table-foot"></tfoot>
+        </table>
+      </div>
     </div>
 
     <!-- TAX SUMMARY -->
@@ -579,28 +680,31 @@
     <!-- PREDICTIONS -->
     <div id="page-predictions" class="page">
       <div class="page-header">
-        <h1>Predictions — FY 27/28</h1>
-        <div style="font-size:13px;color:var(--text2);">Projected from FY 26/27 pace with your adjustments</div>
+        <h1>FY 26/27 Forecast</h1>
+        <div style="font-size:13px;color:var(--text2);">Actual data to date + projected remaining months to 30 June 2027</div>
       </div>
 
       <div class="card" style="margin-bottom:24px;">
-        <!-- Assumption inputs -->
-        <div class="card-title" style="margin-bottom:12px;">Assumptions</div>
+        <div class="card-title" style="margin-bottom:12px;">Assumptions — applied to remaining months from today</div>
         <div style="display:flex;gap:20px;flex-wrap:wrap;padding:16px;background:var(--surface2);border-radius:10px;border:1px solid var(--border);align-items:flex-end;">
           <div class="form-group" style="flex:0 0 auto;">
             <label>Pay Rise</label>
             <div style="display:flex;align-items:center;gap:6px;">
-              <input type="number" id="pred-pay-rise" value="3" min="0" max="30" step="0.5" style="width:72px;">
+              <input type="number" id="pred-pay-rise" value="0" min="0" max="30" step="0.5" style="width:72px;">
               <span style="color:var(--text2);font-size:13px;">%</span>
             </div>
           </div>
           <div class="form-group" style="flex:0 0 auto;">
-            <label>Rent Increase ($/fortnight)</label>
-            <input type="number" id="pred-rent-increase" value="250" min="0" step="50" style="width:110px;">
+            <label>Pay Rise From</label>
+            <input type="month" id="pred-pay-rise-from" value="" style="width:140px;">
           </div>
           <div class="form-group" style="flex:0 0 auto;">
-            <label>Rent Increase From</label>
-            <input type="month" id="pred-rent-from" value="2027-12" min="2027-07" max="2028-06">
+            <label>Rent ($/week)</label>
+            <input type="number" id="pred-rent-week" value="0" min="0" step="10" style="width:100px;" placeholder="0">
+          </div>
+          <div class="form-group" style="flex:0 0 auto;">
+            <label>Rent Starting From</label>
+            <input type="month" id="pred-rent-from" value="" style="width:140px;">
           </div>
           <button class="btn btn-primary btn-sm" onclick="renderNextYearPredictions()" style="margin-bottom:2px;">Update</button>
         </div>
@@ -609,12 +713,12 @@
       <!-- Projected KPIs -->
       <div class="grid-4" style="margin-bottom:24px;">
         <div class="card">
-          <div class="card-title">Projected Income</div>
+          <div class="card-title">Full-Year Income</div>
           <div class="stat-value text-income" id="pred-income">—</div>
           <div class="stat-sub" id="pred-income-delta" style="margin-top:4px;"></div>
         </div>
         <div class="card">
-          <div class="card-title">Projected Living Expenses</div>
+          <div class="card-title">Full-Year Expenses</div>
           <div class="stat-value text-expense" id="pred-expenses">—</div>
           <div class="stat-sub" id="pred-expenses-delta" style="margin-top:4px;"></div>
         </div>
@@ -631,15 +735,21 @@
       </div>
 
       <!-- Chart + adjustments breakdown -->
-      <div class="grid-2">
+      <div class="grid-2" style="margin-bottom:24px;">
         <div class="card">
-          <div class="card-title" style="margin-bottom:12px;">Monthly Forecast — FY 27/28</div>
+          <div class="card-title" style="margin-bottom:12px;">Monthly Forecast — FY 26/27 <span style="font-size:10px;color:var(--text2);font-weight:400;margin-left:6px;">Solid = actual · Faded = projected</span></div>
           <div class="chart-wrap"><canvas id="chart-prediction"></canvas></div>
         </div>
         <div class="card">
           <div class="card-title" style="margin-bottom:12px;">Assumption Breakdown</div>
           <div id="pred-adjustments" style="font-size:13px;"></div>
         </div>
+      </div>
+
+      <!-- Weekly expense % of salary chart -->
+      <div class="card">
+        <div class="card-title" style="margin-bottom:12px;">Weekly Expenses as % of Salary <span style="font-size:10px;color:var(--text2);font-weight:400;margin-left:6px;">How much of each week's pay you're spending</span></div>
+        <div class="chart-wrap"><canvas id="chart-expense-pct"></canvas></div>
       </div>
     </div>
 
@@ -1228,6 +1338,13 @@ let transactions = load('txns_' + CURRENT_FY, []);
 let historicalData = load('history', {});
 let budgets = load('budgets_' + CURRENT_FY, {});
 let chartHiddenCats = load('chartHiddenCats', {});
+let donutLabelMode  = load('donutLabelMode', {});  // { cat: 'none'|'pct'|'dollar', inc: 'none'|'pct'|'dollar' }
+let budgetScaleMode = load('budgetScaleMode', false);
+let splitAccounts   = load('splitAccounts', [
+  { name: 'Daily' }, { name: 'Splurge' }, { name: 'Smile' },
+  { name: 'Travel / Emerg' }, { name: 'Shares' }, { name: 'Rent / Bills' }
+]);
+let splitAllocs     = load('splitAllocs', [27, 18, 16, 6, 18, 15]); // % defaults
 let pendingImport = [];
 const pendingEditTracker = {}; // { idx: { desc, company, origCat, origType, newCat, newType } }
 let lastImportCheckedIdx = null;
@@ -1270,7 +1387,7 @@ function showPage(id) {
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   document.getElementById('page-' + id).classList.add('active');
   const items = document.querySelectorAll('.nav-item');
-  const labels = ['dashboard','transactions','budgets','upload','history','predictions','tax'];
+  const labels = ['dashboard','transactions','budgets','upload','history','predictions','split','tax'];
   items[labels.indexOf(id)]?.classList.add('active');
 
   if (id === 'dashboard') renderDashboard();
@@ -1279,6 +1396,7 @@ function showPage(id) {
   else if (id === 'upload') renderCustomRules();
   else if (id === 'history') renderHistory();
   else if (id === 'predictions') renderNextYearPredictions();
+  else if (id === 'split') renderSalarySplit();
   else if (id === 'tax') renderTaxSummary();
 }
 
@@ -2036,7 +2154,9 @@ function renderDashboard() {
   renderSavingsTrajectory();
   renderMoMChart();
   renderIncomeBreakdown();
-  renderMonthlyBudgetWidget('dashboard-monthly-budget');
+  renderDashboardMonthlyBudget();
+  const scaleBtn = document.getElementById('budget-scale-toggle');
+  if (scaleBtn) scaleBtn.classList.toggle('active', budgetScaleMode);
 }
 
 function renderMonthlyChart() {
@@ -2069,6 +2189,38 @@ function renderMonthlyChart() {
   renderCatToggles('toggles-monthly', 'monthly', expCats);
 }
 
+function setDonutLabel(key, mode) {
+  donutLabelMode[key] = mode;
+  save('donutLabelMode', donutLabelMode);
+  ['none','pct','dollar'].forEach(m => {
+    const btn = document.getElementById(`dlbl-${key}-${m}`);
+    if (btn) btn.classList.toggle('active', m === mode);
+  });
+  if (key === 'cat') renderCategoryChart();
+  else if (key === 'inc') renderIncomeBreakdown();
+}
+function syncDonutToggleUI() {
+  ['cat','inc'].forEach(key => {
+    const mode = donutLabelMode[key] || 'none';
+    ['none','pct','dollar'].forEach(m => {
+      const btn = document.getElementById(`dlbl-${key}-${m}`);
+      if (btn) btn.classList.toggle('active', m === mode);
+    });
+  });
+}
+function makeDonutDataLabels(data, mode) {
+  if (!mode || mode === 'none') return { display: false };
+  const total = data.reduce((a,b)=>a+b,0);
+  return {
+    display: true,
+    formatter: (val) => mode === 'pct' ? ((val/total)*100).toFixed(1)+'%' : '$'+Math.round(val).toLocaleString('en-AU'),
+    color: '#fff',
+    font: { size: 10, weight: '600' },
+    textStrokeColor: 'rgba(0,0,0,0.5)',
+    textStrokeWidth: 2
+  };
+}
+
 function renderCategoryChart() {
   destroyChart('categories');
   const hiddenCats = new Set(chartHiddenCats['categories'] || []);
@@ -2078,15 +2230,26 @@ function renderCategoryChart() {
   const allExpCats = [...new Set(transactions.filter(t=>t.type==='expense'&&!CAPITAL_CATS.has(t.category)).map(t=>t.category))].sort();
   const sorted = Object.entries(catMap).sort((a,b)=>b[1]-a[1]).slice(0,8);
   const colors = ['#6c63ff','#00d4aa','#ff6b6b','#ffd93d','#4ecdc4','#ff9f43','#a29bfe','#fd79a8'];
+  const vals = sorted.map(s=>s[1]);
+  const lmode = donutLabelMode['cat'] || 'none';
 
   charts['categories'] = new Chart(document.getElementById('chart-categories'), {
     type: 'doughnut',
+    plugins: [ChartDataLabels],
     data: {
       labels: sorted.map(s=>s[0]),
-      datasets: [{ data: sorted.map(s=>s[1]), backgroundColor: colors, borderWidth: 0, hoverOffset: 4 }]
+      datasets: [{ data: vals, backgroundColor: colors, borderWidth: 0, hoverOffset: 4 }]
     },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { boxWidth: 10, font:{size:11} } } } }
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'right', labels: { boxWidth: 10, font:{size:11} } },
+        datalabels: makeDonutDataLabels(vals, lmode),
+        tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${fmt(ctx.raw)} (${((ctx.raw/vals.reduce((a,b)=>a+b,0))*100).toFixed(1)}%)` } }
+      }
+    }
   });
+  syncDonutToggleUI();
   renderCatToggles('toggles-categories', 'categories', allExpCats);
 }
 
@@ -2159,138 +2322,113 @@ function detectDividendSchedule(txns) {
 
 function renderNextYearPredictions() {
   if (transactions.length === 0) {
-    ['pred-income','pred-expenses','pred-savings','pred-rate'].forEach(id => { document.getElementById(id).textContent = '—'; });
-    ['pred-income-delta','pred-expenses-delta','pred-savings-delta','pred-rate-delta','pred-adjustments'].forEach(id => { document.getElementById(id).innerHTML = ''; });
+    ['pred-income','pred-expenses','pred-savings','pred-rate'].forEach(id => { const el=document.getElementById(id); if(el) el.textContent='—'; });
+    ['pred-income-delta','pred-expenses-delta','pred-savings-delta','pred-rate-delta','pred-adjustments'].forEach(id => { const el=document.getElementById(id); if(el) el.innerHTML=''; });
     const adj = document.getElementById('pred-adjustments');
-    if (adj) adj.innerHTML = '<p style="font-size:13px;color:var(--text2);">Add transactions first — predictions are based on your FY 26/27 spending pace.</p>';
+    if (adj) adj.innerHTML = '<p style="font-size:13px;color:var(--text2);">Add transactions to see your forecast.</p>';
     return;
   }
-  const payRisePct = parseFloat(document.getElementById('pred-pay-rise')?.value ?? 3) / 100;
-  const rentIncreaseFn = parseFloat(document.getElementById('pred-rent-increase')?.value ?? 250);
-  const rentFromMonth = document.getElementById('pred-rent-from')?.value ?? '2027-12';
 
-  // FY 27/28 months
-  const nextMonths = [];
-  for (let m = 7; m <= 12; m++) nextMonths.push(`2027-${String(m).padStart(2,'0')}`);
-  for (let m = 1; m <= 6; m++)  nextMonths.push(`2028-${String(m).padStart(2,'0')}`);
-
-  // How complete is FY 26/27? Use to annualise partial-year data.
   const today = new Date();
-  const fyDays = (FY_END - FY_START) / 86400000;
-  const daysDone = Math.max(1, Math.min((today - FY_START) / 86400000, fyDays));
-  const pctDone = daysDone / fyDays;
+  const todayStr = today.toISOString().slice(0,7); // YYYY-MM
+  const payRisePct    = parseFloat(document.getElementById('pred-pay-rise')?.value || 0) / 100;
+  const payRiseFromEl = document.getElementById('pred-pay-rise-from');
+  const payRiseFrom   = payRiseFromEl?.value || '';
+  const rentWeekly    = parseFloat(document.getElementById('pred-rent-week')?.value || 0);
+  const rentFrom      = document.getElementById('pred-rent-from')?.value || '';
+  const rentMonthly   = rentWeekly > 0 ? rentWeekly * 52 / 12 : 0;
 
-  // ── Salary: simple monthly average, scaled by pay rise
-  const salaryTotal   = transactions.filter(t => t.type === 'income' && t.category === 'Salary').reduce((s,t)=>s+t.amount,0);
-  const salaryMonthly = (salaryTotal / pctDone / 12) * (1 + payRisePct);
+  // All FY months (Jul 2026 – Jun 2027)
+  const allMonths = getMonths();
+  const pastMonths   = allMonths.filter(m => m < todayStr);
+  const futureMonths = allMonths.filter(m => m >= todayStr);
 
-  // ── Dividends: detect payment frequency, project as lump sums in correct months
+  // ── Salary: average rate from past months, apply pay rise to future months from date
+  const salaryByMonth = {};
+  transactions.filter(t => t.type==='income' && t.category==='Salary').forEach(t => {
+    const m = t.date.slice(0,7);
+    salaryByMonth[m] = (salaryByMonth[m]||0) + t.amount;
+  });
+  const pastMonthsWithSal = pastMonths.filter(m => salaryByMonth[m]);
+  const avgSalaryMonthly = pastMonthsWithSal.length > 0
+    ? pastMonthsWithSal.reduce((s,m)=>s+salaryByMonth[m],0) / pastMonthsWithSal.length
+    : 0;
+
+  // ── Dividends: future lump sums in remaining months
   const divSched = detectDividendSchedule(transactions);
-  const divLumpSums = new Map(); // YYYY-MM → amount
+  const divLumpSums = new Map();
   if (divSched) {
-    const intervalMonths = divSched.intervalMonths;
     let nextPay = new Date(divSched.lastDate + 'T00:00:00');
-    nextPay.setMonth(nextPay.getMonth() + intervalMonths);
-    const fyEnd = new Date('2028-06-30');
-    while (nextPay <= fyEnd) {
+    nextPay.setMonth(nextPay.getMonth() + divSched.intervalMonths);
+    while (nextPay <= FY_END) {
       const ym = `${nextPay.getFullYear()}-${String(nextPay.getMonth()+1).padStart(2,'0')}`;
-      if (ym >= '2027-07') divLumpSums.set(ym, (divLumpSums.get(ym)||0) + divSched.avgPayment);
-      nextPay.setMonth(nextPay.getMonth() + intervalMonths);
+      if (ym >= todayStr) divLumpSums.set(ym, (divLumpSums.get(ym)||0) + divSched.avgPayment);
+      nextPay.setMonth(nextPay.getMonth() + divSched.intervalMonths);
     }
   }
 
-  // ── Expenses: monthly averages per category (excluding capital/transfer cats)
-  const expBycat = {};
-  transactions.filter(t => t.type === 'expense' && !CAPITAL_CATS.has(t.category)).forEach(t => {
-    expBycat[t.category] = (expBycat[t.category] || 0) + t.amount;
+  // ── Expenses: monthly average from past months
+  const expByMonth = {};
+  transactions.filter(t => t.type==='expense' && !CAPITAL_CATS.has(t.category)).forEach(t => {
+    const m = t.date.slice(0,7);
+    expByMonth[m] = (expByMonth[m]||0) + t.amount;
   });
-  Object.keys(expBycat).forEach(c => { expBycat[c] = expBycat[c] / pctDone / 12; });
+  const pastMonthsWithExp = pastMonths.filter(m => expByMonth[m]);
+  const avgExpMonthly = pastMonthsWithExp.length > 0
+    ? pastMonthsWithExp.reduce((s,m)=>s+expByMonth[m],0) / pastMonthsWithExp.length
+    : 0;
 
-  // Rent increase: fortnightly → monthly  ($250/fn × 26fn/yr ÷ 12mo)
-  const rentIncreaseMonthly = rentIncreaseFn * 26 / 12;
-
-  // ── Seasonal weights: use this year's actual monthly distribution so the
-  //    forecast chart shows seasonal highs/lows rather than a flat line.
-  //    For calendar months that haven't happened yet, fall back to weight=1.
-  const curFYMonths = getMonths(); // all 12 months of current FY
-  const monthlyLivingExp = {}; // YYYY-MM -> actual living expenses
-  curFYMonths.forEach(m => {
-    monthlyLivingExp[m] = transactions.filter(t=>t.type==='expense'&&!CAPITAL_CATS.has(t.category)&&t.date.startsWith(m))
-                                       .reduce((s,t)=>s+t.amount,0);
+  // Per-month projected income/expenses
+  const incomeData   = allMonths.map(m => {
+    if (m < todayStr) {
+      return transactions.filter(t=>t.type==='income'&&PREDICTABLE_INCOME_CATS.has(t.category)&&t.date.startsWith(m)).reduce((s,t)=>s+t.amount,0);
+    }
+    const basesal = avgSalaryMonthly * (payRiseFrom && m >= payRiseFrom ? (1+payRisePct) : 1);
+    return basesal + (divLumpSums.get(m) || 0);
   });
-  const monthsWithData = curFYMonths.filter(m => monthlyLivingExp[m] > 0);
-  const avgMonthlyExp = monthsWithData.length > 0
-    ? monthsWithData.reduce((s,m)=>s+monthlyLivingExp[m],0) / monthsWithData.length : 1;
-  // seasonalWeight[calMon] e.g. '07' -> 1.2 means July is 1.2× average
-  const seasonalWeight = {};
-  curFYMonths.forEach(m => {
-    const cal = m.slice(5);
-    seasonalWeight[cal] = monthlyLivingExp[m] > 0 ? monthlyLivingExp[m] / avgMonthlyExp : 1;
+  const expenseData  = allMonths.map(m => {
+    if (m < todayStr) return expByMonth[m] || 0;
+    let exp = avgExpMonthly;
+    if (rentMonthly > 0 && (!rentFrom || m >= rentFrom)) exp += rentMonthly;
+    return exp;
   });
+  const isPast = allMonths.map(m => m < todayStr);
 
-  // Project each month
-  const projIncome = nextMonths.map(month =>
-    salaryMonthly + (divLumpSums.get(month) || 0)
-  );
+  // Totals
+  const actualIncomeTotal  = pastMonths.reduce((s,m)=>s+transactions.filter(t=>t.type==='income'&&PREDICTABLE_INCOME_CATS.has(t.category)&&t.date.startsWith(m)).reduce((a,t)=>a+t.amount,0),0);
+  const projIncomeRemain   = futureMonths.reduce((s,m,i)=>s+incomeData[pastMonths.length+i],0);
+  const totalIncome        = actualIncomeTotal + projIncomeRemain;
 
-  const baseMonthlyExp = Object.values(expBycat).reduce((s,v)=>s+v,0);
-  const projExpenses = nextMonths.map(month => {
-    const cal = month.slice(5); // calendar month '07'–'12','01'–'06'
-    const weight = seasonalWeight[cal] || 1;
-    let tot = baseMonthlyExp * weight;
-    // Rent increase is additive (not scaled by seasonal weight — it's a fixed change)
-    if (expBycat['Rent & Housing'] && month >= rentFromMonth) tot += rentIncreaseMonthly;
-    return tot;
-  });
+  const actualExpTotal     = pastMonths.reduce((s,m)=>s+(expByMonth[m]||0),0);
+  const projExpRemain      = futureMonths.reduce((s,m,i)=>s+expenseData[pastMonths.length+i],0);
+  const totalExpenses      = actualExpTotal + projExpRemain;
 
-  const totalIncome   = projIncome.reduce((s, v) => s + v, 0);
-  const totalExpenses = projExpenses.reduce((s, v) => s + v, 0);
-  const totalCapital  = (expBycat['Investments'] || 0) * 12 + (expBycat['Savings Transfer'] || 0) * 12;
-  const totalLiving   = totalExpenses - totalCapital;
-  const totalNet      = totalIncome - totalExpenses;
-  const totalRate     = totalIncome > 0 ? (totalNet / totalIncome * 100) : 0;
+  const totalNet  = totalIncome - totalExpenses;
+  const totalRate = totalIncome > 0 ? (totalNet/totalIncome*100) : 0;
 
-  // Current year annualised for delta labels — salary+dividends only
-  const currDivAnnual = divSched ? divSched.avgPayment * divSched.paymentsPerYear : 0;
-  const currIncome   = salaryTotal / pctDone + currDivAnnual;
-  const currCapital  = ((expBycat['Investments']||0) + (expBycat['Savings Transfer']||0)) * 12;
-  const currExpenses = Object.values(expBycat).reduce((s, v) => s + v, 0) * 12;
-  const currLiving   = currExpenses - currCapital;
-  const currNet      = currIncome - currExpenses;
-  const currRate     = currIncome > 0 ? (currNet / currIncome * 100) : 0;
-
-  function delta(next, curr, invert = false) {
-    const diff = next - curr;
-    const sign = diff >= 0 ? '+' : '−';
-    const col  = (diff >= 0) !== invert ? 'var(--income-color)' : 'var(--expense-color)';
-    return `<span style="color:${col};">${sign}${fmt(Math.abs(diff))} vs this year</span>`;
-  }
-
-  // Update KPI cards
+  // KPI cards
   document.getElementById('pred-income').textContent = fmt(totalIncome);
-  document.getElementById('pred-income-delta').innerHTML = delta(totalIncome, currIncome);
-  document.getElementById('pred-expenses').textContent = fmt(totalLiving);
-  document.getElementById('pred-expenses-delta').innerHTML = delta(totalLiving, currLiving, true);
+  document.getElementById('pred-income-delta').innerHTML = `<span style="color:var(--text2);">${fmt(actualIncomeTotal)} actual + ${fmt(projIncomeRemain)} projected</span>`;
+  document.getElementById('pred-expenses').textContent = fmt(totalExpenses);
+  document.getElementById('pred-expenses-delta').innerHTML = `<span style="color:var(--text2);">${fmt(actualExpTotal)} actual + ${fmt(projExpRemain)} projected</span>`;
   const savEl = document.getElementById('pred-savings');
   savEl.textContent = fmtSigned(totalNet);
   savEl.style.color = totalNet >= 0 ? 'var(--income-color)' : 'var(--expense-color)';
-  document.getElementById('pred-savings-delta').innerHTML = delta(totalNet, currNet);
+  document.getElementById('pred-savings-delta').innerHTML = `<span style="color:var(--text2);">${futureMonths.length} months remaining</span>`;
   const rateEl = document.getElementById('pred-rate');
   rateEl.textContent = totalRate.toFixed(1) + '%';
   rateEl.style.color = totalRate >= 20 ? 'var(--income-color)' : totalRate >= 10 ? 'var(--warning)' : 'var(--expense-color)';
-  const rateDiff = totalRate - currRate;
-  document.getElementById('pred-rate-delta').innerHTML =
-    `<span style="color:${rateDiff >= 0 ? 'var(--income-color)' : 'var(--expense-color)'};">${rateDiff >= 0 ? '+' : ''}${rateDiff.toFixed(1)}pp vs this year</span>`;
+  document.getElementById('pred-rate-delta').innerHTML = `<span style="color:var(--text2);">of projected salary + dividends</span>`;
 
-  // Monthly forecast chart
+  // Monthly forecast chart — actual bars solid, projected bars faded
   destroyChart('prediction');
   charts['prediction'] = new Chart(document.getElementById('chart-prediction'), {
     type: 'bar',
     data: {
-      labels: nextMonths.map(fmtMonth),
+      labels: allMonths.map(fmtMonth),
       datasets: [
-        { label: 'Income',   data: projIncome,   backgroundColor: cssRgba('--income-color',0.7), borderRadius: 4 },
-        { label: 'Expenses', data: projExpenses, backgroundColor: cssRgba('--expense-color',0.7), borderRadius: 4 }
+        { label: 'Income',   data: incomeData,  backgroundColor: allMonths.map((m,i)=>isPast[i]?cssRgba('--income-color',0.85):cssRgba('--income-color',0.35)),  borderRadius: 4 },
+        { label: 'Expenses', data: expenseData, backgroundColor: allMonths.map((m,i)=>isPast[i]?cssRgba('--expense-color',0.85):cssRgba('--expense-color',0.35)), borderRadius: 4 }
       ]
     },
     options: {
@@ -2303,55 +2441,198 @@ function renderNextYearPredictions() {
     }
   });
 
-  // Assumption breakdown
-  const salaryBase      = salaryTotal / pctDone; // annualised current-year salary
-  const salaryNewAnnual = salaryBase * (1 + payRisePct);
-  const rentImpactMonths = nextMonths.filter(m => m >= rentFromMonth).length;
-  const rentExtra        = rentIncreaseMonthly * rentImpactMonths;
-  const divInfo = divSched
-    ? `${divSched.paymentsPerYear}× per year · ${fmt(divSched.avgPayment)} avg · ${divLumpSums.size} payment${divLumpSums.size !== 1 ? 's' : ''} projected`
-    : 'No dividend history';
+  // Weekly expense % of salary chart
+  renderWeeklyExpensePctChart(avgSalaryMonthly);
 
+  // Assumption breakdown
   document.getElementById('pred-adjustments').innerHTML = `
     <div style="display:flex;flex-direction:column;gap:12px;">
       <div style="padding:12px;background:rgba(0,212,170,0.07);border:1px solid rgba(0,212,170,0.2);border-radius:8px;">
-        <div style="font-weight:700;margin-bottom:4px;color:var(--income-color);">▲ Salary increase</div>
+        <div style="font-weight:700;margin-bottom:4px;color:var(--income-color);">Salary base</div>
         <div style="color:var(--text2);font-size:12px;line-height:1.7;">
-          ${fmt(salaryBase)}/yr → ${fmt(salaryNewAnnual)}/yr<br>
-          <span style="color:var(--income-color);font-weight:600;">+${fmt(salaryNewAnnual - salaryBase)}</span> extra income
+          ${fmt(avgSalaryMonthly)}/mo average from ${pastMonthsWithSal.length} months of data<br>
+          ${payRisePct > 0 && payRiseFrom ? `Pay rise +${(payRisePct*100).toFixed(1)}% from ${fmtMonth(payRiseFrom)} → ${fmt(avgSalaryMonthly*(1+payRisePct))}/mo` : payRisePct > 0 ? `Pay rise +${(payRisePct*100).toFixed(1)}% applied from today` : 'No pay rise set'}
         </div>
       </div>
-      ${divSched ? `
-      <div style="padding:12px;background:rgba(108,99,255,0.07);border:1px solid rgba(108,99,255,0.2);border-radius:8px;">
-        <div style="font-weight:700;margin-bottom:4px;color:var(--accent);">◆ Dividends</div>
+      ${divSched ? `<div style="padding:12px;background:rgba(108,99,255,0.07);border:1px solid rgba(108,99,255,0.2);border-radius:8px;">
+        <div style="font-weight:700;margin-bottom:4px;color:var(--accent);">Dividends</div>
         <div style="color:var(--text2);font-size:12px;line-height:1.7;">
-          ${divInfo}<br>
-          Projected as lump sums — not spread monthly
+          ${divSched.paymentsPerYear}× per year · ${fmt(divSched.avgPayment)} avg<br>
+          ${divLumpSums.size} payment${divLumpSums.size!==1?'s':''} projected for remaining months
         </div>
       </div>` : ''}
       <div style="padding:12px;background:rgba(255,107,107,0.07);border:1px solid rgba(255,107,107,0.2);border-radius:8px;">
-        <div style="font-weight:700;margin-bottom:4px;color:var(--expense-color);">▼ Rent increase</div>
+        <div style="font-weight:700;margin-bottom:4px;color:var(--expense-color);">Expenses</div>
         <div style="color:var(--text2);font-size:12px;line-height:1.7;">
-          $${rentIncreaseFn}/fn (+${fmt(rentIncreaseMonthly)}/mo) from ${fmtMonth(rentFromMonth)}<br>
-          Over ${rentImpactMonths} month${rentImpactMonths !== 1 ? 's' : ''}: <span style="color:var(--expense-color);font-weight:600;">+${fmt(rentExtra)}</span> extra rent
-        </div>
-      </div>
-      <div style="padding:12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;">
-        <div style="font-weight:700;margin-bottom:4px;">= Net impact of changes</div>
-        <div style="color:var(--text2);font-size:12px;line-height:1.7;">
-          Income lift: <span style="color:var(--income-color);font-weight:600;">+${fmt(salaryNewAnnual - salaryBase)}</span><br>
-          Rent drag: <span style="color:var(--expense-color);font-weight:600;">−${fmt(rentExtra)}</span><br>
-          <span style="font-weight:700;color:${(salaryNewAnnual - salaryBase - rentExtra) >= 0 ? 'var(--income-color)' : 'var(--expense-color)'};">
-            Net: ${(salaryNewAnnual - salaryBase - rentExtra) >= 0 ? '+' : '−'}${fmt(Math.abs(salaryNewAnnual - salaryBase - rentExtra))}
-          </span>
+          ${fmt(avgExpMonthly)}/mo average from ${pastMonthsWithExp.length} months of data<br>
+          ${rentMonthly > 0 ? `Rent: ${fmt(rentWeekly)}/wk = ${fmt(rentMonthly)}/mo${rentFrom?' from '+fmtMonth(rentFrom):''}` : 'No rent set (enter $/week above)'}
         </div>
       </div>
       <div style="font-size:11px;color:var(--text2);line-height:1.6;padding:0 4px;">
-        Income projection: salary + dividends only. Other income (transfers etc.) excluded.<br>
-        All expense categories carry forward at FY 26/27 pace.<br>
-        Based on <strong>${Math.round(pctDone * 100)}%</strong> of this year complete.
+        Past months show actual data. Future months use your spending average.<br>
+        Income uses salary + dividends only — transfers excluded.<br>
+        <strong>${pastMonths.length}</strong> months actual · <strong>${futureMonths.length}</strong> months projected
       </div>
     </div>`;
+}
+
+function renderWeeklyExpensePctChart(avgSalaryMonthly) {
+  const canvas = document.getElementById('chart-expense-pct');
+  if (!canvas) return;
+  const avgSalaryWeekly = avgSalaryMonthly * 12 / 52;
+  if (avgSalaryWeekly <= 0) { destroyChart('expense-pct'); return; }
+
+  const rentWeekly   = parseFloat(document.getElementById('pred-rent-week')?.value || 0);
+  const rentFrom     = document.getElementById('pred-rent-from')?.value || '';
+  const payRisePct   = parseFloat(document.getElementById('pred-pay-rise')?.value || 0) / 100;
+  const payRiseFrom  = document.getElementById('pred-pay-rise-from')?.value || '';
+
+  const today = new Date().toISOString().slice(0,7);
+  const allMonths = getMonths();
+
+  // Avg living expense per week from past months
+  const expByMonth = {};
+  transactions.filter(t => t.type==='expense' && !CAPITAL_CATS.has(t.category)).forEach(t => {
+    const m = t.date.slice(0,7);
+    expByMonth[m] = (expByMonth[m]||0) + t.amount;
+  });
+  const pastMonths = allMonths.filter(m => m < today && expByMonth[m]);
+  const avgExpMonthly = pastMonths.length > 0
+    ? pastMonths.reduce((s,m)=>s+expByMonth[m],0) / pastMonths.length : 0;
+  const avgExpWeekly = avgExpMonthly * 12 / 52;
+
+  const labels = [], expPct = [], rentPct = [], savePct = [];
+  allMonths.forEach(m => {
+    labels.push(fmtMonth(m));
+    const sal = avgSalaryWeekly * (payRiseFrom && m >= payRiseFrom ? (1+payRisePct) : 1);
+    const rent = rentWeekly > 0 && (!rentFrom || m >= rentFrom) ? rentWeekly : 0;
+    const exp  = m < today ? (expByMonth[m] ? expByMonth[m]*12/52 : avgExpWeekly) : avgExpWeekly + rent;
+    const rentWeek = m < today ? 0 : rent;
+    const save = Math.max(0, sal - exp);
+    const total = sal || 1;
+    expPct.push(+(exp / total * 100).toFixed(1));
+    rentPct.push(+(rentWeek / total * 100).toFixed(1));
+    savePct.push(+(save / total * 100).toFixed(1));
+  });
+
+  destroyChart('expense-pct');
+  charts['expense-pct'] = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Living Expenses %', data: expPct,  backgroundColor: cssRgba('--expense-color',0.7), stack: 'a', borderRadius: 2 },
+        { label: 'Rent %',           data: rentPct, backgroundColor: cssRgba('--warning',0.7),       stack: 'a', borderRadius: 2 },
+        { label: 'Savings %',        data: savePct, backgroundColor: cssRgba('--income-color',0.5),  stack: 'a', borderRadius: 2 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { boxWidth: 12 } }, tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.raw}%` } } },
+      scales: {
+        x: { stacked: true, grid: { display: false } },
+        y: { stacked: true, max: 100, ticks: { callback: v => v + '%' } }
+      }
+    }
+  });
+}
+
+function renderSalarySplit() {
+  const salInput  = document.getElementById('split-salary');
+  const cycleEl   = document.getElementById('split-cycle');
+  const modeEl    = document.getElementById('split-mode');
+  if (!salInput) return;
+
+  const rawSal   = parseFloat(salInput.value) || 0;
+  const cycle    = cycleEl?.value || 'fortnightly';
+  const mode     = modeEl?.value || 'pct';
+
+  // Normalise salary to fortnightly
+  const perFort = cycle === 'weekly' ? rawSal * 2
+                : cycle === 'monthly' ? rawSal * 12 / 26
+                : rawSal;
+  const perWeek  = perFort / 2;
+  const perMonth = perFort * 26 / 12;
+
+  // Recalculate allocations when mode is '$'
+  let allocs = [...splitAllocs]; // copy
+  if (mode === 'dollar' && rawSal > 0) {
+    // convert entered $ amounts to %
+    // (allocs already store %: only convert display, not underlying state)
+  }
+
+  const totalPct = allocs.reduce((s,v)=>s+v,0);
+  const splitVal = perFort > 0 ? (perFort - (perFort * totalPct / 100)).toFixed(2) : '—';
+
+  // Update SPLIT display
+  const splitEl = document.getElementById('split-summary');
+  if (splitEl) splitEl.innerHTML = perFort > 0
+    ? `<strong>${fmt(perFort)}</strong>/fortnight &nbsp;·&nbsp; <strong>${fmt(perWeek)}</strong>/week &nbsp;·&nbsp; <strong>${fmt(perMonth)}</strong>/month<br><span style="color:${totalPct > 100 ? 'var(--expense-color)' : totalPct === 100 ? 'var(--income-color)' : 'var(--text2)'};">${totalPct.toFixed(1)}% allocated${totalPct > 100 ? ' — over 100%!' : totalPct < 100 ? ` (${(100-totalPct).toFixed(1)}% unallocated)` : ' ✓'}</span>`
+    : 'Enter a salary above to see your split.';
+
+  // Render table rows
+  const tbody = document.getElementById('split-table-body');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+  splitAccounts.forEach((acc, i) => {
+    const pct    = allocs[i] || 0;
+    const fort   = perFort * pct / 100;
+    const week   = perWeek * pct / 100;
+    const month  = perMonth * pct / 100;
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><input type="text" value="${acc.name}" style="background:transparent;border:none;color:var(--text);font-size:13px;width:100%;padding:2px 4px;" onchange="splitAccounts[${i}].name=this.value;save('splitAccounts',splitAccounts);" /></td>
+      <td style="text-align:right;">
+        ${mode === 'pct'
+          ? `<input type="number" value="${pct}" min="0" max="100" step="0.5" style="width:60px;text-align:right;background:transparent;border:1px solid var(--border);border-radius:4px;color:var(--text);padding:2px 6px;" onchange="splitAllocs[${i}]=parseFloat(this.value)||0;save('splitAllocs',splitAllocs);renderSalarySplit();" />%`
+          : `$<input type="number" value="${fort.toFixed(0)}" min="0" step="1" style="width:70px;text-align:right;background:transparent;border:1px solid var(--border);border-radius:4px;color:var(--text);padding:2px 6px;" onchange="splitAllocs[${i}]=perFort>0?((parseFloat(this.value)||0)/perFort*100):0;save('splitAllocs',splitAllocs);renderSalarySplit();" />`
+        }
+      </td>
+      <td style="text-align:right;color:var(--income-color);font-weight:600;">${perFort > 0 ? fmt(fort) : '—'}</td>
+      <td style="text-align:right;">${perFort > 0 ? fmt(week) : '—'}</td>
+      <td style="text-align:right;">${perFort > 0 ? fmt(month) : '—'}</td>
+      <td style="text-align:center;"><button onclick="removeSplitAccount(${i})" style="background:none;border:none;color:var(--text2);cursor:pointer;font-size:14px;" title="Remove">✕</button></td>`;
+    tbody.appendChild(tr);
+  });
+
+  // Total row
+  const totFort  = perFort * totalPct / 100;
+  const totWeek  = perWeek * totalPct / 100;
+  const totMonth = perMonth * totalPct / 100;
+  const tfoot = document.getElementById('split-table-foot');
+  if (tfoot) tfoot.innerHTML = `
+    <tr style="font-weight:700;border-top:2px solid var(--border);">
+      <td>Total allocated</td>
+      <td style="text-align:right;">${totalPct.toFixed(1)}%</td>
+      <td style="text-align:right;color:var(--income-color);">${perFort > 0 ? fmt(totFort) : '—'}</td>
+      <td style="text-align:right;">${perFort > 0 ? fmt(totWeek) : '—'}</td>
+      <td style="text-align:right;">${perFort > 0 ? fmt(totMonth) : '—'}</td>
+      <td></td>
+    </tr>
+    <tr style="color:${totalPct > 100 ? 'var(--expense-color)' : 'var(--text2)'};">
+      <td colspan="2">Unallocated</td>
+      <td style="text-align:right;">${perFort > 0 ? fmt(perFort - totFort) : '—'}</td>
+      <td style="text-align:right;">${perFort > 0 ? fmt(perWeek - totWeek) : '—'}</td>
+      <td style="text-align:right;">${perFort > 0 ? fmt(perMonth - totMonth) : '—'}</td>
+      <td></td>
+    </tr>`;
+}
+
+function addSplitAccount() {
+  splitAccounts.push({ name: 'New Account' });
+  splitAllocs.push(0);
+  save('splitAccounts', splitAccounts);
+  save('splitAllocs', splitAllocs);
+  renderSalarySplit();
+}
+
+function removeSplitAccount(i) {
+  splitAccounts.splice(i, 1);
+  splitAllocs.splice(i, 1);
+  save('splitAccounts', splitAccounts);
+  save('splitAllocs', splitAllocs);
+  renderSalarySplit();
 }
 
 // ─── HISTORY ─────────────────────────────────────────────────────────────────
@@ -3228,24 +3509,104 @@ function renderIncomeBreakdown() {
   const labels = Object.keys(totals);
   const data   = Object.values(totals);
   const colors = ['#00d4aa','#6c63ff','#ffd93d','#ff6b6b','#4361ee','#10b981','#f43f5e'];
+  const lmode  = donutLabelMode['inc'] || 'none';
 
   destroyChart('income-breakdown');
-  if (labels.length === 0) { renderCatToggles('toggles-income', 'income', allIncCats); return; }
+  if (labels.length === 0) { syncDonutToggleUI(); renderCatToggles('toggles-income', 'income', allIncCats); return; }
   charts['income-breakdown'] = new Chart(document.getElementById('chart-income-breakdown'), {
     type: 'doughnut',
+    plugins: [ChartDataLabels],
     data: { labels, datasets: [{ data, backgroundColor: colors.slice(0, labels.length), borderWidth: 2, borderColor: 'var(--surface)' }] },
     options: {
       responsive: true, maintainAspectRatio: false,
       plugins: {
         legend: { position: 'right', labels: { boxWidth: 12, font: { size: 11 } } },
+        datalabels: makeDonutDataLabels(data, lmode),
         tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${fmt(ctx.raw)} (${((ctx.raw/data.reduce((a,b)=>a+b,0))*100).toFixed(1)}%)` } }
       }
     }
   });
+  syncDonutToggleUI();
   renderCatToggles('toggles-income', 'income', allIncCats);
 }
 
 // ─── THIS MONTH BUDGET ───────────────────────────────────────────────────────
+
+function toggleBudgetScale() {
+  budgetScaleMode = !budgetScaleMode;
+  save('budgetScaleMode', budgetScaleMode);
+  const btn = document.getElementById('budget-scale-toggle');
+  if (btn) btn.classList.toggle('active', budgetScaleMode);
+  renderDashboardMonthlyBudget();
+}
+
+function renderDashboardMonthlyBudget() {
+  const now = new Date();
+  const thisMonth = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+  const actuals = {};
+  transactions.filter(t => t.type === 'expense' && !CAPITAL_CATS.has(t.category) && t.date?.startsWith(thisMonth))
+    .forEach(t => { actuals[t.category] = (actuals[t.category] || 0) + t.amount; });
+  const totalMonthExp = Object.values(actuals).reduce((s,v)=>s+v,0);
+
+  // Savings this month: predictable income - all expenses (incl capital)
+  const monthInc = transactions.filter(t => t.type==='income' && PREDICTABLE_INCOME_CATS.has(t.category) && t.date?.startsWith(thisMonth))
+    .reduce((s,t)=>s+t.amount,0);
+  const monthAllExp = transactions.filter(t => t.type==='expense' && t.date?.startsWith(thisMonth))
+    .reduce((s,t)=>s+t.amount,0);
+  const monthlySavings = monthInc - monthAllExp;
+
+  // Summary line
+  const sumEl = document.getElementById('dashboard-budget-summary');
+  if (sumEl) {
+    sumEl.style.display = 'flex';
+    sumEl.innerHTML = `
+      <div class="budget-summary-stat"><label>This month's expenses</label><span style="color:var(--expense-color);font-weight:700;">${fmt(totalMonthExp)}</span></div>
+      <div class="budget-summary-stat"><label>Salary / dividends in</label><span style="color:var(--income-color);font-weight:700;">${fmt(monthInc)}</span></div>
+      <div class="budget-summary-stat"><label>Net savings this month</label><span style="font-weight:700;color:${monthlySavings>=0?'var(--income-color)':'var(--expense-color)'};">${monthlySavings>=0?'+':''}${fmt(monthlySavings)}</span></div>`;
+  }
+
+  const cats = CATEGORIES.expense.filter(c => budgets[c]);
+  const container = document.getElementById('dashboard-monthly-budget');
+  if (!container) return;
+  if (cats.length === 0) { container.innerHTML = '<p style="font-size:13px;color:var(--text2);">Set budget targets to see monthly tracking.</p>'; return; }
+
+  const rows = cats.map(cat => {
+    const monthly = budgets[cat] / 12;
+    const actual  = actuals[cat] || 0;
+    const pct     = monthly > 0 ? Math.min((actual / monthly) * 100, 100) : 0;
+    const over    = actual > monthly;
+    const fillClass = over ? 'progress-over' : pct >= 70 ? 'progress-warn' : 'progress-ok';
+    return { cat, monthly, actual, pct, over, fillClass };
+  }).sort((a, b) => b.actual - a.actual);
+
+  if (budgetScaleMode) {
+    const maxVal = Math.max(...rows.map(r => Math.max(r.actual, r.monthly)), 1);
+    container.innerHTML = rows.map(r => {
+      const actualPct = (r.actual / maxVal) * 100;
+      const budgetPct = (r.monthly / maxVal) * 100;
+      const fillClass = r.over ? 'progress-over' : r.pct >= 70 ? 'progress-warn' : 'progress-ok';
+      return `<div class="progress-bar-wrap">
+        <div class="progress-label">
+          <span class="progress-label-name">${r.cat}</span>
+          <span class="progress-label-amounts">${fmt(r.actual)} / ${fmt(r.monthly)}/mo ${r.over?'<span style="color:var(--danger);font-size:11px;">OVER</span>':''}</span>
+        </div>
+        <div class="progress-track-scaled" style="height:10px;background:var(--surface2);border-radius:5px;position:relative;">
+          <div style="position:absolute;top:0;left:0;width:${budgetPct}%;height:100%;border-radius:5px;background:var(--border);opacity:0.6;"></div>
+          <div style="position:absolute;top:0;left:0;width:${actualPct}%;height:100%;border-radius:5px;" class="progress-fill ${fillClass}"></div>
+        </div>
+      </div>`;
+    }).join('');
+  } else {
+    container.innerHTML = rows.map(r => `
+      <div class="progress-bar-wrap">
+        <div class="progress-label">
+          <span class="progress-label-name">${r.cat}</span>
+          <span class="progress-label-amounts">${fmt(r.actual)} / ${fmt(r.monthly)}/mo ${r.over?'<span style="color:var(--danger);font-size:11px;">OVER</span>':''}</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill ${r.fillClass}" style="width:${r.pct}%;"></div></div>
+      </div>`).join('');
+  }
+}
 
 function renderMonthlyBudgetWidget(containerId) {
   if (containerId === 'budget-monthly-detail' && (typeof budgetViewMode !== 'undefined') && budgetViewMode === 'annual') {
