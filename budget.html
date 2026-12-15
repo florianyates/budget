@@ -1179,25 +1179,26 @@ const CAT_RULES = [
   [/\binterest\b|ing.*credit|credit.*ing/i, 'Interest', 'income'],
   [/capital gain|sale.*share|share.*sale/i, 'Capital Gains', 'income'],
   [/\brent\b|lease|landlord|real estate/i, 'Rent & Housing', 'expense'],
-  [/coles|woolworth|aldi|iga|supermarket|grocery|grocer|harris farm/i, 'Groceries', 'expense'],
+  [/coles|woolworth|aldi|iga|supermarket|grocery|grocer|harris farm|produce|meats|butcher|grass fed|family farm/i, 'Groceries', 'expense'],
   [/power|electric|gas bill|water bill|internet|optus|telstra|vodafone|amaysim|phone bill/i, 'Utilities & Phone', 'expense'],
   [/uber eats|menulog|doordash|deliveroo|skip/i, 'Dining & Drinks', 'expense'],
-  [/restaurant|cafe|coffee|bar |pub |hotel.*eat|kfc|mcdonald|hungry|domino|pizza|bakery|sushi|thai|italian/i, 'Dining & Drinks', 'expense'],
-  [/uber(?! eats)|taxi|ola|didi|public trans|train|bus |tram|opal|myki|fuel|petrol|bp |shell |caltex|parking/i, 'Transport', 'expense'],
+  [/restaurant|cafe|coffee|bar |pub |hotel.*eat|kfc|mcdonald|hungry|domino|pizza|bakery|sushi|thai|italian|eatclub|fenway|alchemy|politix|berts|zambrero|tavern|noodle|brew and basket|deli\b|hiro|saigon|voyage|bbq|kitchen|coffee shack|railway hotel/i, 'Dining & Drinks', 'expense'],
+  [/uber(?! eats)|taxi|ola|didi|public trans|train|bus |tram|opal|myki|fuel|petrol|bp |shell |caltex|ampol|parking|smartrider|transperth|pta |kwik n kleen/i, 'Transport', 'expense'],
   [/ahm|medibank|bupa|nib |health.*fund|health.*insurance/i, 'Insurance', 'expense'],
-  [/chemist|pharmacy|doctor|gp |medical|hospital|dental|optom/i, 'Health & Medical', 'expense'],
+  [/chemist|pharmacy|doctor|gp |medical|hospital|dental|dentist|optom|jc teh/i, 'Health & Medical', 'expense'],
   [/insurance/i, 'Insurance', 'expense'],
-  [/concert|ticket|event|movie|cinema|spotify|netflix|stan |disney|apple tv|hbo|youtube|gaming|steam/i, 'Entertainment & Events', 'expense'],
+  [/concert|ticket|event|movie|cinema|gaming|steam|fever|tixel|sportsbet|perth racing|ladbrokes|betfair|pointsbet|bet365/i, 'Entertainment & Events', 'expense'],
   [/hotel|airbnb|accommodation|flight|qantas|jetstar|virgin.*air|booking\.com|expedia|travel/i, 'Travel & Accommodation', 'expense'],
   [/kmart|target|myer|david jones|zara|h&m|cotton on|uniqlo|clothing|shoes|fashion|apparel/i, 'Shopping & Clothing', 'expense'],
-  [/haircut|salon|barber|gym|fitness|yoga|\bspa\b|beauty|personal care/i, 'Personal Care', 'expense'],
-  [/subscription|monthly.*fee|annual.*fee/i, 'Subscriptions', 'expense'],
+  [/haircut|salon|barber|gym|fitness|yoga|\bspa\b|beauty|personal care|fresha|\bhair\b|melt slimming|pline|leisure ?life|pilates/i, 'Personal Care', 'expense'],
+  [/subscription|monthly.*fee|annual.*fee|spotify|netflix|soundcloud|\bstan\b|disney|apple tv|hbo|youtube/i, 'Subscriptions', 'expense'],
   [/cmc|commsec|nabtrade|stake|pearler|shares|etf.*buy|buy.*etf|broker/i, 'Investments', 'expense'],
   [/savings|transfer.*sav|sav.*transfer|internal transfer/i, 'Savings Transfer', 'expense'],
-  [/gift|present|donation|charity|gofundme/i, 'Gifts & Donations', 'expense'],
+  [/gift|present|donation|charity|gofundme|salvation army/i, 'Gifts & Donations', 'expense'],
   [/\bato\b|\btax\b|\babn\b|invoice|business|client/i, 'Business Expenses', 'expense'],
   [/bunnings|hardware|ikea|harvey norm/i, 'Miscellaneous', 'expense'],
 ];
+
 
 // Maps ATO myTax deduction fields → app categories (used for ATO summary table on Tax page)
 // Field names and rules per ATO myTax / Tax Return for Individuals
@@ -1273,6 +1274,12 @@ const ATO_DEDUCTION_GROUPS = [
 const DEFAULT_AUTO_RULES = [
   // Moves between your own accounts: stored as type 'transfer' so they are excluded from all income/expense totals
   { pattern: 'internal transfer|transfer\\s+(to|from)\\s+(own|daily|splurge|smile|travel|emerg|shares|rent|bills|savings|orange|maximiser|everyday|advantage|saver)|(to|from)\\s+(daily|splurge|smile|travel|emerg|shares|rent\\s*/?\\s*bills)\\b.*transfer|osko.*(daily|splurge|smile|travel|shares|rent)', category: 'Internal Transfer', type: 'transfer', bp: 'personal', label: 'Transfer between own accounts' },
+  // Money to and from friends (netball fees, shared dinners). Excluded from income and expense totals.
+  { pattern: 'osko payment|\\bbeem\\b|^\\s*(mr|mrs|ms|miss)\\s', category: 'Shared Costs', type: 'transfer', bp: 'personal', label: 'Shared costs with friends' },
+  // Cashback and rewards count as income
+  { pattern: 'cashback', category: 'Other Income', type: 'income', bp: 'personal', label: 'Cashback' },
+  // Bank fees, council rates and water
+  { pattern: 'account (keeping |service )?fee|monthly account fee|city of|shire of|council|water corporation', category: 'Utilities & Phone', type: 'expense', bp: 'personal', label: 'Bank fees, rates & council' },
   // Rideshare for work (not Uber Eats)
   { pattern: 'uber(?!\\s*eats)|didi(?!\\s*(food|deliver))', category: 'Transport', type: 'expense', bp: 'business', label: 'Rideshare – work meetings' },
   // Parking (CPP, Wilsons, EasyPark, Citiplace etc.)
