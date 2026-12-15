@@ -1175,10 +1175,10 @@ const CATEGORIES = {
 // Categorisation rules: [pattern (regex/string, case-insensitive), category, type]
 const CAT_RULES = [
   [/salary|wage|payroll|santos|mineral res/i, 'Salary', 'income'],
-  [/dividend|div |a200|etf/i, 'Dividends', 'income'],
-  [/interest|ing.*credit|credit.*ing/i, 'Interest', 'income'],
+  [/dividend|div |a200|\betf\b/i, 'Dividends', 'income'],
+  [/\binterest\b|ing.*credit|credit.*ing/i, 'Interest', 'income'],
   [/capital gain|sale.*share|share.*sale/i, 'Capital Gains', 'income'],
-  [/rent|lease|landlord|real estate/i, 'Rent & Housing', 'expense'],
+  [/\brent\b|lease|landlord|real estate/i, 'Rent & Housing', 'expense'],
   [/coles|woolworth|aldi|iga|supermarket|grocery|grocer|harris farm/i, 'Groceries', 'expense'],
   [/power|electric|gas bill|water bill|internet|optus|telstra|vodafone|amaysim|phone bill/i, 'Utilities & Phone', 'expense'],
   [/uber eats|menulog|doordash|deliveroo|skip/i, 'Dining & Drinks', 'expense'],
@@ -1190,13 +1190,13 @@ const CAT_RULES = [
   [/concert|ticket|event|movie|cinema|spotify|netflix|stan |disney|apple tv|hbo|youtube|gaming|steam/i, 'Entertainment & Events', 'expense'],
   [/hotel|airbnb|accommodation|flight|qantas|jetstar|virgin.*air|booking\.com|expedia|travel/i, 'Travel & Accommodation', 'expense'],
   [/kmart|target|myer|david jones|zara|h&m|cotton on|uniqlo|clothing|shoes|fashion|apparel/i, 'Shopping & Clothing', 'expense'],
-  [/haircut|salon|barber|gym|fitness|yoga|spa|beauty|personal care/i, 'Personal Care', 'expense'],
+  [/haircut|salon|barber|gym|fitness|yoga|\bspa\b|beauty|personal care/i, 'Personal Care', 'expense'],
   [/subscription|monthly.*fee|annual.*fee/i, 'Subscriptions', 'expense'],
   [/cmc|commsec|nabtrade|stake|pearler|shares|etf.*buy|buy.*etf|broker/i, 'Investments', 'expense'],
   [/savings|transfer.*sav|sav.*transfer|internal transfer/i, 'Savings Transfer', 'expense'],
   [/gift|present|donation|charity|gofundme/i, 'Gifts & Donations', 'expense'],
-  [/ato|tax|abn|invoice|business|client/i, 'Business Expenses', 'expense'],
-  [/bunnings|hardware|home|ikea|harvey norm/i, 'Rent & Housing', 'expense'],
+  [/\bato\b|\btax\b|\babn\b|invoice|business|client/i, 'Business Expenses', 'expense'],
+  [/bunnings|hardware|ikea|harvey norm/i, 'Miscellaneous', 'expense'],
 ];
 
 // Maps ATO myTax deduction fields → app categories (used for ATO summary table on Tax page)
@@ -1271,10 +1271,14 @@ const ATO_DEDUCTION_GROUPS = [
 // Built-in smart rules applied after user customRules but before generic CAT_RULES.
 // These auto-assign category, type, AND bp (business/personal).
 const DEFAULT_AUTO_RULES = [
+  // Moves between your own accounts: stored as type 'transfer' so they are excluded from all income/expense totals
+  { pattern: 'internal transfer|transfer\\s+(to|from)\\s+(own|daily|splurge|smile|travel|emerg|shares|rent|bills|savings|orange|maximiser|everyday|advantage|saver)|(to|from)\\s+(daily|splurge|smile|travel|emerg|shares|rent\\s*/?\\s*bills)\\b.*transfer|osko.*(daily|splurge|smile|travel|shares|rent)', category: 'Internal Transfer', type: 'transfer', bp: 'personal', label: 'Transfer between own accounts' },
   // Rideshare for work (not Uber Eats)
   { pattern: 'uber(?!\\s*eats)|didi(?!\\s*(food|deliver))', category: 'Transport', type: 'expense', bp: 'business', label: 'Rideshare – work meetings' },
   // Parking (CPP, Wilsons, EasyPark, Citiplace etc.)
   { pattern: 'cpp\\s|citiplace|easypark|easy\\s*park|wilson.*park|wilsonpark|convention centre.*park|secure.*park', category: 'Transport', type: 'expense', bp: 'business', label: 'Parking – work' },
+  // Energy retailers
+  { pattern: 'origin energy|agl|energy australia|red energy|alinta|powershop|spark energy|simply energy|lumo|ausgrid|endeavour energy|jemena|actewagl', category: 'Utilities & Phone', type: 'expense', bp: 'personal', label: 'Electricity / gas bill' },
   // Phone & telco bills (business proportion set via % in Tax page)
   { pattern: 'telstra|optus|vodafone|amaysim|belong mobile|boost mobile|aussie broadband|tpg|iinet|internode', category: 'Utilities & Phone', type: 'expense', bp: 'business', label: 'Phone / internet bill' },
   // Microsoft subscriptions (business proportion set via % in Tax page)
@@ -1285,18 +1289,20 @@ const DEFAULT_AUTO_RULES = [
 
 function autoCategorise(description, company='', amount=0) {
   const text = `${description} ${company}`.toLowerCase();
+  // Income-type rules only apply to credits, so a debit like "Interest charged" is not counted as income
+  const fits = type => !(type === 'income' && amount < 0);
   // 1. User-defined rules take priority
   const customRules = load('customRules', []);
   for (const r of customRules) {
-    try { if (new RegExp(r.pattern, 'i').test(text)) return { category: r.category, type: r.type, bp: r.bp || null }; } catch {}
+    try { if (fits(r.type) && new RegExp(r.pattern, 'i').test(text)) return { category: r.category, type: r.type, bp: r.bp || null }; } catch {}
   }
   // 2. Built-in smart rules (with bp)
   for (const r of DEFAULT_AUTO_RULES) {
-    try { if (new RegExp(r.pattern, 'i').test(text)) return { category: r.category, type: r.type, bp: r.bp }; } catch {}
+    try { if (fits(r.type) && new RegExp(r.pattern, 'i').test(text)) return { category: r.category, type: r.type, bp: r.bp }; } catch {}
   }
   // 3. Generic category rules (no bp — defaults to personal)
   for (const [pattern, category, type] of CAT_RULES) {
-    if (typeof pattern === 'string' ? text.includes(pattern) : pattern.test(text)) {
+    if (fits(type) && (typeof pattern === 'string' ? text.includes(pattern) : pattern.test(text))) {
       return { category, type, bp: null };
     }
   }
@@ -1400,9 +1406,11 @@ let undoTimer = null;
 
 let charts = {};
 
-Chart.defaults.color = '#8b92b8';
-Chart.defaults.borderColor = '#2e3250';
-Chart.defaults.font.family = 'Arial, sans-serif';
+if (typeof Chart !== 'undefined') {
+  Chart.defaults.color = '#8b92b8';
+  Chart.defaults.borderColor = '#2e3250';
+  Chart.defaults.font.family = 'Arial, sans-serif';
+}
 
 function destroyChart(id) { if (charts[id]) { charts[id].destroy(); delete charts[id]; } }
 
@@ -2980,7 +2988,7 @@ function parseIngXLSX(rows) {
     const amount = credit > 0 ? credit : debit;
     if (amount <= 0) continue;
     const type = credit > 0 ? 'income' : 'expense';
-    const ac = autoCategorise(desc);
+    const ac = autoCategorise(desc,'',credit>0?amount:-amount);
     results.push({ date:dateStr, description:desc, company:'', amount, type, category:ac.category, bp:ac.bp||'personal', notes:'' });
   }
   return results;
